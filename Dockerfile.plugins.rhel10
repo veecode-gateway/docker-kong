@@ -1,0 +1,34 @@
+# The apip-plugins tree (ADR-0011). Installs the pinned apip-plugins rock on
+# top of the Kong RPM and exports only the files the install added. Both
+# Dockerfile.rhel10 and Dockerfile.distroless.rhel10 copy this output from the
+# `apip-plugins` build context, so the two images get the same plugin files
+# from a single install, and git/unzip never reach either of them.
+#
+# The `base` target stops before the install; it is used to test the install
+# guards against a throwaway bundle rockspec (see LOCAL_BUILD.md).
+ARG KONG_BUILDER_IMAGE=registry.access.redhat.com/ubi10
+
+FROM $KONG_BUILDER_IMAGE AS base
+
+ARG KONG_VERSION
+ARG TARGETARCH
+ARG KONG_REPO=veecode-gateway/kong
+ARG KONG_RPM_URL=https://github.com/${KONG_REPO}/releases/download/v${KONG_VERSION}/kong-${KONG_VERSION}.el10.${TARGETARCH}.rpm
+
+# hadolint ignore=DL3040,DL3041
+RUN curl -fsSL -o /tmp/kong.rpm "$KONG_RPM_URL" \
+    && dnf install --assumeyes --setopt=install_weak_deps=0 --setopt=tsflags=nodocs \
+         /tmp/kong.rpm git unzip \
+    && rm -f /tmp/kong.rpm \
+    && dnf clean all
+
+COPY apip-plugins-install.sh /usr/local/bin/apip-plugins-install
+
+FROM base AS install
+
+ARG APIP_PLUGINS_VERSION
+RUN test -n "$APIP_PLUGINS_VERSION" \
+    && apip-plugins-install "$APIP_PLUGINS_VERSION" /out
+
+FROM scratch
+COPY --from=install /out/ /

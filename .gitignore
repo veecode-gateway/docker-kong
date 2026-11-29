@@ -6,3 +6,4 @@ submit
 **/*.deb
 **/*.rpm
 **/*.apk
+/build/

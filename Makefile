@@ -68,15 +68,37 @@ test: KONG_DOCKER_TAG?=$(DOCKER_TAG)
 test:
 	BASE=$(BASE) ./tests/test.sh --suite "Docker-Kong test suite"
 
+# The apip-plugins tree both APIP images copy (ADR-0011), exported as an OCI
+# layout and passed to them as the `apip-plugins` build context.
+APIP_PLUGINS_VERSION?=$(shell cat apip-plugins.version)
+APIP_PLUGINS_OCI?=$(CURDIR)/build/apip-plugins-oci
+
+build_apip_plugins: KONG_VERSION?=
+build_apip_plugins: KONG_REPO?=veecode-gateway/kong
+build_apip_plugins: KONG_RPM_URL?=
+build_apip_plugins:
+	rm -rf $(APIP_PLUGINS_OCI)
+	docker buildx build \
+		--no-cache \
+		--build-arg KONG_VERSION=$(KONG_VERSION) \
+		--build-arg KONG_REPO=$(KONG_REPO) \
+		$(if $(KONG_RPM_URL),--build-arg KONG_RPM_URL=$(KONG_RPM_URL)) \
+		--build-arg APIP_PLUGINS_VERSION=$(APIP_PLUGINS_VERSION) \
+		--output type=oci,dest=$(APIP_PLUGINS_OCI),tar=false \
+		-f Dockerfile.plugins.rhel10 \
+		.
+
 build_apip: KONG_VERSION?=
 build_apip: KONG_REPO?=veecode-gateway/kong
 build_apip: KONG_RPM_URL?=
-build_apip:
+build_apip: build_apip_plugins
 	docker build \
 		--no-cache \
 		--build-arg KONG_VERSION=$(KONG_VERSION) \
 		--build-arg KONG_REPO=$(KONG_REPO) \
 		$(if $(KONG_RPM_URL),--build-arg KONG_RPM_URL=$(KONG_RPM_URL)) \
+		--build-arg APIP_PLUGINS_VERSION=$(APIP_PLUGINS_VERSION) \
+		--build-context apip-plugins=oci-layout://$(APIP_PLUGINS_OCI) \
 		-t veecode/kong:$(KONG_VERSION) \
 		-f Dockerfile.rhel10 \
 		.
@@ -84,12 +106,14 @@ build_apip:
 build_apip_distroless: KONG_VERSION?=
 build_apip_distroless: KONG_REPO?=veecode-gateway/kong
 build_apip_distroless: KONG_RPM_URL?=
-build_apip_distroless:
+build_apip_distroless: build_apip_plugins
 	docker build \
 		--no-cache \
 		--build-arg KONG_VERSION=$(KONG_VERSION) \
 		--build-arg KONG_REPO=$(KONG_REPO) \
 		$(if $(KONG_RPM_URL),--build-arg KONG_RPM_URL=$(KONG_RPM_URL)) \
+		--build-arg APIP_PLUGINS_VERSION=$(APIP_PLUGINS_VERSION) \
+		--build-context apip-plugins=oci-layout://$(APIP_PLUGINS_OCI) \
 		-t veecode/kong:$(KONG_VERSION)-distroless \
 		-f Dockerfile.distroless.rhel10 \
 		.

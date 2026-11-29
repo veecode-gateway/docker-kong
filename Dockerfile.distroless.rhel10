@@ -34,6 +34,10 @@ COPY --from=micro / /mnt/rootfs
 #    ca-certificates %post extracts the trust store properly.
 #  - rpm-install the Kong RPM with --noscripts (its %post is a /bin/sh
 #    scriptlet) and replicate it by hand: kong user/group + chowns.
+#  - merge the optional plugins (ADR-0011) over Kong's rock tree: the files
+#    the apip-plugins install added (built by Dockerfile.plugins.rhel10,
+#    passed as the `apip-plugins` build context), its rock manifest replacing
+#    the RPM's. The chown loop below gives them Kong's ownership.
 #  - patch the '#!/usr/bin/env resty' shebangs of kong/kong-health to the
 #    absolute resty path, so /usr/bin/env (coreutils) is not needed. The
 #    result is asserted right after: if upstream ever changes those shebangs
@@ -43,12 +47,14 @@ COPY --from=micro / /mnt/rootfs
 #    (--noscripts on the erase too: %preun scriptlets would need /bin/sh).
 #  - `kong version` runs chrooted into the rootfs as a build-time gate.
 # hadolint ignore=DL3041,DL4006,SC2016
-RUN curl -fsSL -o /tmp/kong.rpm "$KONG_RPM_URL" \
+RUN --mount=type=bind,from=apip-plugins,target=/tmp/apip-plugins \
+    curl -fsSL -o /tmp/kong.rpm "$KONG_RPM_URL" \
     && dnf install --installroot /mnt/rootfs --releasever 10 \
          --setopt=install_weak_deps=0 --setopt=tsflags=nodocs --assumeyes \
          ca-certificates libstdc++ libxcrypt libyaml pcre2 zlib \
     && rpm --root /mnt/rootfs -i --noscripts /tmp/kong.rpm \
     && rm -f /tmp/kong.rpm \
+    && cp -r /tmp/apip-plugins/. /mnt/rootfs/ \
     && useradd --prefix /mnt/rootfs -r -U kong \
     && KUID="$(awk -F: '$1=="kong"{print $3}' /mnt/rootfs/etc/passwd)" \
     && KGID="$(awk -F: '$1=="kong"{print $4}' /mnt/rootfs/etc/passwd)" \
@@ -113,6 +119,7 @@ LABEL maintainer="VeeCode <docker@veecode.codes>"
 
 ARG KONG_VERSION
 ENV KONG_VERSION=$KONG_VERSION
+ARG APIP_PLUGINS_VERSION
 
 LABEL name="Kong" \
       vendor="VeeCode" \
@@ -120,7 +127,8 @@ LABEL name="Kong" \
       release="1" \
       url="https://konghq.com" \
       summary="VeeCode APIP - API Platform based on Kong Gateway (distroless)" \
-      description="VeeCode APIP - API Platform based on Kong Gateway (distroless)"
+      description="VeeCode APIP - API Platform based on Kong Gateway (distroless)" \
+      org.veecode.apip-plugins.version="$APIP_PLUGINS_VERSION"
 
 ARG KONG_PREFIX=/usr/local/kong
 ENV KONG_PREFIX=$KONG_PREFIX \
