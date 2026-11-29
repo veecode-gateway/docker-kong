@@ -5,6 +5,7 @@ LABEL maintainer="VeeCode <docker@veecode.codes>"
 
 ARG KONG_VERSION
 ENV KONG_VERSION=$KONG_VERSION
+ARG APIP_PLUGINS_VERSION
 
 LABEL name="Kong" \
       vendor="VeeCode" \
@@ -12,7 +13,8 @@ LABEL name="Kong" \
       release="1" \
       url="https://konghq.com" \
       summary="VeeCode APIP - API Platform based on Kong Gateway" \
-      description="VeeCode APIP - API Platform based on Kong Gateway"
+      description="VeeCode APIP - API Platform based on Kong Gateway" \
+      org.veecode.apip-plugins.version="$APIP_PLUGINS_VERSION"
 
 COPY LICENSE /licenses/
 
@@ -30,8 +32,14 @@ ARG KONG_RPM_URL=https://github.com/${KONG_REPO}/releases/download/v${KONG_VERSI
 # Dockerfile.distroless.rhel10 and ADR-0009.
 # The runtime deps are discovered from the RPM's own requires (`rpm -qpR`),
 # so a change to the RPM's declared dependencies needs no edit here.
+# Optional plugins, installed but never enabled (ADR-0011): the files the
+# apip-plugins install added to Kong's rock tree (built by
+# Dockerfile.plugins.rhel10, passed as the `apip-plugins` build context) are
+# merged after the RPM, then given the ownership the RPM's %post gives Kong's
+# own Lua tree.
 # hadolint ignore=DL3041,DL3003
-RUN microdnf install --assumeyes --nodocs \
+RUN --mount=type=bind,from=apip-plugins,target=/tmp/apip-plugins \
+    microdnf install --assumeyes --nodocs \
       ca-certificates \
       findutils \
       libyaml \
@@ -45,6 +53,9 @@ RUN microdnf install --assumeyes --nodocs \
          | xargs -r -n1 microdnf install --assumeyes --nodocs \
     && rpm -iv /tmp/kong.rpm \
     && rm -f /tmp/kong.rpm \
+    && cp -r /tmp/apip-plugins/. / \
+    && chown -R kong:kong /usr/local/lib/lua /usr/local/lib/luarocks /usr/local/share/lua \
+    && chmod -R g=u /usr/local/lib/lua /usr/local/lib/luarocks /usr/local/share/lua \
     && cp /usr/share/licenses/kong/* /licenses/ \
     && chown kong:0 /usr/local/bin/kong \
     && chown -R kong:0 /usr/local/kong \
