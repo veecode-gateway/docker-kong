@@ -29,7 +29,8 @@ services:
     command: kong migrations bootstrap
     profiles: [ "database" ]
     depends_on:
-      - db
+      db:
+        condition: service_healthy
     environment:
       <<: *kong-env
     secrets:
@@ -46,7 +47,8 @@ services:
     command: [ "kong", "migrations", "up" ]
     profiles: [ "database" ]
     depends_on:
-      - db
+      kong-migrations:
+        condition: service_completed_successfully
     environment:
       <<: *kong-env
     secrets:
@@ -60,8 +62,6 @@ services:
     command: [ "kong", "migrations", "finish" ]
     profiles: [ "database" ]
     depends_on:
-      db:
-        condition: service_started
       kong-migrations-up:
         condition: service_completed_successfully
     environment:
@@ -75,6 +75,14 @@ services:
   kong:
     image: "${KONG_DOCKER_TAG:-kong:latest}"
     user: "${KONG_USER:-kong}"
+    # Kong does not retry a database it cannot reach, and refuses to start on
+    # a schema that is not migrated. In the database profile the services run
+    # in order: db healthy, bootstrap (exits 0 if already bootstrapped), up,
+    # finish, then Kong. db-less runs skip this (required: false).
+    depends_on:
+      kong-migrations-finish:
+        condition: service_completed_successfully
+        required: false
     environment:
       <<: *kong-env
       KONG_ADMIN_ACCESS_LOG: /dev/stdout
@@ -126,19 +134,24 @@ services:
       POSTGRES_PASSWORD_FILE: /run/secrets/kong_postgres_password
     secrets:
       - kong_postgres_password
+    # Over TCP on purpose: during first-run init the entrypoint's temporary
+    # server listens on the unix socket only, so a socket check passes before
+    # Postgres accepts the connections Kong will make.
     healthcheck:
       test:
         [
           "CMD",
           "pg_isready",
+          "-h",
+          "127.0.0.1",
           "-d",
           "${KONG_PG_DATABASE:-kong}",
           "-U",
           "${KONG_PG_USER:-kong}"
         ]
-      interval: 30s
-      timeout: 30s
-      retries: 3
+      interval: 2s
+      timeout: 5s
+      retries: 30
     restart: on-failure
     stdin_open: true
     tty: true
