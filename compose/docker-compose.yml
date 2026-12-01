@@ -47,8 +47,8 @@ services:
     command: [ "kong", "migrations", "up" ]
     profiles: [ "database" ]
     depends_on:
-      db:
-        condition: service_healthy
+      kong-migrations:
+        condition: service_completed_successfully
     environment:
       <<: *kong-env
     secrets:
@@ -62,8 +62,6 @@ services:
     command: [ "kong", "migrations", "finish" ]
     profiles: [ "database" ]
     depends_on:
-      db:
-        condition: service_healthy
       kong-migrations-up:
         condition: service_completed_successfully
     environment:
@@ -77,11 +75,13 @@ services:
   kong:
     image: "${KONG_DOCKER_TAG:-kong:latest}"
     user: "${KONG_USER:-kong}"
-    # Kong does not retry a database it cannot reach at startup. In the
-    # database profile, wait until Postgres answers; db-less runs skip this.
+    # Kong does not retry a database it cannot reach, and refuses to start on
+    # a schema that is not migrated. In the database profile the services run
+    # in order: db healthy, bootstrap (exits 0 if already bootstrapped), up,
+    # finish, then Kong. db-less runs skip this (required: false).
     depends_on:
-      db:
-        condition: service_healthy
+      kong-migrations-finish:
+        condition: service_completed_successfully
         required: false
     environment:
       <<: *kong-env
